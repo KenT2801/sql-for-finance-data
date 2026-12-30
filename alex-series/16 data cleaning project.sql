@@ -6,7 +6,7 @@ FROM layoffs;
 -- 1. Remove Duplicates
 -- 2. Standardize the data
 -- 3. Null values or blank values 
--- 4. remove any columns, there are instances where you can do this, but also where you shouldn't do this 
+-- 4. remove any columns or rows, there are instances where you can do this, but also where you shouldn't do this 
 
 create table layoffs_staging
 like layoffs;
@@ -23,6 +23,8 @@ row_number() over (
 partition by company, industry, total_laid_off, percentage_laid_off, `date`) as row_num
 from layoffs_staging;
 
+-- 1. Remove Duplicates
+-- put identical rows in the same pile and number them with row_number() , partition over ervery columns
 with duplicate_cte as 
 (
 select *, 
@@ -82,7 +84,7 @@ from layoffs_staging2;
 
 SET SQL_SAFE_UPDATES = 1;
 
--- standardizing data
+-- 2. standardizing data
 
 select company, trim(company) 
 from layoffs_staging2;
@@ -154,6 +156,21 @@ join layoffs_staging2 t2
 	and t1.location = t2.location
 where (t1.industry is null or t1.industry = '') and t2.industry is not null;
 
+-- this may not work cause t2.industry is not null, it might be blank cause blank is still not null, 
+-- then sql will replace the blank with another blank value
+update layoffs_staging2 t1
+join layoffs_staging2 t2
+	on t1.company = t2.company
+	and t1.location = t2.location
+set t1.industry = t2.industry
+where (t1.industry is null or t1.industry = '')  and t2.industry is not null;
+
+-- that's why we set all industry blank to make it null 
+update layoffs_staging2
+set industry = null 
+where industry = '';
+
+-- and then this will work with only null on one hand
 update layoffs_staging2 t1
 join layoffs_staging2 t2
 	on t1.company = t2.company
@@ -161,18 +178,29 @@ join layoffs_staging2 t2
 set t1.industry = t2.industry
 where t1.industry is null and t2.industry is not null;
 
-update layoffs_staging2
-set industry = null 
-where industry = '';
+SELECT company, location, industry
+FROM layoffs_staging2
+WHERE industry IS NULL OR industry = '';
 
 
+select * 
+from layoffs_staging2
+where total_laid_off is null
+and percentage_laid_off is null;
 
+-- we need to delete cause we can't trust the data being null, and these data are necessary for further analysis so 
+-- we can't risk it
+delete
+from layoffs_staging2
+where total_laid_off is null
+and percentage_laid_off is null;
 
+select * 
+from layoffs_staging2;
 
-
-
-
-
-
+-- step 4: remove any columns or rows, there are instances where you can do this, but also where you shouldn't do this 
+-- drop the row_num column, we don't need it anymore
+alter table layoffs_staging2
+drop column row_num; 
 
 
